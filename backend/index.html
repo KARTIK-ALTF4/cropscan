@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CropScan AI</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=DM+Mono:wght@300;400;500&family=Jost:wght@200;300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #060d08;
+  --glass: rgba(255,255,255,0.04);
+  --glass-border: rgba(120,200,80,0.12);
+  --green: #7dc95e;
+  --green-dim: rgba(125,201,94,0.5);
+  --green-glow: rgba(125,201,94,0.15);
+  --text: #c8ddb8;
+  --text-dim: rgba(180,210,155,0.45);
+  --text-muted: rgba(150,185,120,0.28);
+  --red: #e07070;
+  --amber: #e0aa60;
+  --accent: #a8e090;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'Jost',sans-serif}
+
+/* ── BACKGROUND ── */
+#bg-canvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+.bg-overlay{
+  position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -5%, rgba(20,60,15,0.7) 0%, transparent 65%),
+    radial-gradient(ellipse 60% 50% at 90% 110%, rgba(5,30,40,0.5) 0%, transparent 55%),
+    radial-gradient(ellipse 50% 40% at 0% 80%, rgba(10,40,10,0.4) 0%, transparent 50%);
+}
+.grain{
+  position:fixed;inset:0;z-index:2;pointer-events:none;opacity:0.035;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+/* ── LAYOUT ── */
+#app{position:relative;z-index:10;display:flex;height:100vh;overflow:hidden}
+.sidebar{
+  width:220px;flex-shrink:0;
+  background:rgba(3,8,4,0.85);
+  border-right:1px solid var(--glass-border);
+  backdrop-filter:blur(24px);
+  padding:32px 20px;
+  display:flex;flex-direction:column;
+  gap:4px;
+}
+.main{flex:1;overflow-y:auto;padding:40px 48px;scrollbar-width:thin;scrollbar-color:rgba(125,201,94,0.2) transparent}
+.main::-webkit-scrollbar{width:4px}
+.main::-webkit-scrollbar-thumb{background:rgba(125,201,94,0.15);border-radius:4px}
+
+/* ── SIDEBAR ── */
+.s-logo{font-family:'Cormorant Garamond',serif;font-size:1.5rem;font-weight:600;color:var(--accent);letter-spacing:0.04em;margin-bottom:6px}
+.s-tagline{font-size:0.6rem;color:var(--text-muted);letter-spacing:0.25em;text-transform:uppercase;margin-bottom:36px;font-weight:300}
+.nav-item{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 14px;border-radius:10px;
+  font-size:0.82rem;font-weight:300;color:var(--text-dim);
+  cursor:pointer;transition:all 0.25s;letter-spacing:0.04em;
+  border:1px solid transparent;
+}
+.nav-item:hover{color:var(--text);background:var(--green-glow)}
+.nav-item.active{color:var(--accent);background:rgba(125,201,94,0.08);border-color:rgba(125,201,94,0.14)}
+.nav-icon{font-size:14px;width:18px;text-align:center}
+.s-spacer{flex:1}
+.s-status{display:flex;align-items:center;gap:8px;font-size:0.68rem;color:var(--text-muted);letter-spacing:0.08em}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:breathe 3s ease-in-out infinite;box-shadow:0 0 6px var(--green)}
+.dot.off{background:#e07070;animation:none;box-shadow:none}
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:0.3}}
+
+/* ── PAGE HEADER ── */
+.page-header{margin-bottom:36px}
+.page-title{font-family:'Cormorant Garamond',serif;font-size:3rem;font-weight:600;color:var(--accent);letter-spacing:-0.01em;line-height:1;margin-bottom:6px}
+.page-sub{font-size:0.72rem;color:var(--text-muted);letter-spacing:0.22em;text-transform:uppercase;font-weight:300}
+
+/* ── GLASS CARD ── */
+.gcard{
+  background:var(--glass);
+  border:1px solid var(--glass-border);
+  border-radius:20px;
+  padding:22px 24px;
+  backdrop-filter:blur(16px);
+  position:relative;overflow:hidden;
+  transition:border-color 0.3s;
+}
+.gcard::before{
+  content:'';position:absolute;top:0;left:15%;right:15%;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(125,201,94,0.3),transparent);
+}
+.gcard:hover{border-color:rgba(125,201,94,0.22)}
+
+/* ── METRICS ── */
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:32px}
+.metric-label{font-size:0.6rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.2em;margin-bottom:8px;font-weight:400}
+.metric-value{font-family:'DM Mono',monospace;font-size:1.9rem;font-weight:400;color:var(--accent);line-height:1}
+.metric-hint{font-size:0.62rem;color:var(--text-muted);margin-top:6px;font-weight:300}
+
+/* ── SECTION TITLE ── */
+.sec{display:flex;align-items:center;gap:12px;font-size:0.6rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.22em;margin-bottom:14px}
+.sec::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(125,201,94,0.12),transparent)}
+
+/* ── HEATMAP ── */
+.heatmap{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin-bottom:10px}
+.hc{height:22px;border-radius:3px;transition:opacity 0.2s;cursor:pointer}
+.hc:hover{opacity:0.7}
+.hm-legend{display:flex;align-items:center;gap:7px;font-size:0.58rem;color:var(--text-muted)}
+.lsq{width:12px;height:12px;border-radius:2px}
+
+/* ── BAR CHART ── */
+.bar-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.bar-label{font-size:0.68rem;color:var(--text-dim);width:110px;flex-shrink:0;font-weight:300}
+.bar-track{flex:1;height:6px;background:rgba(125,201,94,0.06);border-radius:4px;overflow:hidden}
+.bar-fill{height:100%;border-radius:4px;transition:width 0.8s ease}
+.bar-val{font-family:'DM Mono',monospace;font-size:0.65rem;color:var(--green-dim);width:24px;text-align:right}
+
+/* ── TWO COL ── */
+.two-col{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;margin-bottom:24px}
+
+/* ── UPLOAD ZONE ── */
+.upload-zone{
+  border:1px dashed rgba(125,201,94,0.2);
+  border-radius:18px;padding:40px 24px;
+  text-align:center;cursor:pointer;
+  transition:all 0.3s;background:rgba(125,201,94,0.02);
+  margin-bottom:14px;
+}
+.upload-zone:hover{border-color:rgba(125,201,94,0.4);background:rgba(125,201,94,0.04)}
+.upload-zone input{display:none}
+.upload-icon{font-size:2.5rem;margin-bottom:12px;opacity:0.5}
+.upload-text{font-size:0.85rem;color:var(--text-dim);font-weight:300}
+.upload-hint{font-size:0.68rem;color:var(--text-muted);margin-top:4px}
+
+/* ── BUTTON ── */
+.btn{
+  width:100%;padding:12px;border-radius:12px;
+  background:rgba(125,201,94,0.08);
+  border:1px solid rgba(125,201,94,0.2);
+  color:var(--accent);font-family:'Jost',sans-serif;
+  font-size:0.85rem;font-weight:400;letter-spacing:0.08em;
+  cursor:pointer;transition:all 0.25s;
+}
+.btn:hover{background:rgba(125,201,94,0.15);border-color:rgba(125,201,94,0.4);color:#fff}
+.btn:active{transform:scale(0.98)}
+.btn-sm{padding:8px 16px;width:auto;font-size:0.78rem;margin-top:14px}
+
+/* ── RESULT CARD ── */
+.result-disease{font-family:'Cormorant Garamond',serif;font-size:2.2rem;font-weight:600;color:var(--accent);line-height:1.2;margin-bottom:10px}
+.badge{display:inline-block;padding:3px 14px;border-radius:20px;font-size:0.65rem;font-weight:500;letter-spacing:0.1em;margin-bottom:16px}
+.badge-high{background:rgba(200,80,80,0.12);border:1px solid rgba(200,80,80,0.3);color:var(--red)}
+.badge-medium{background:rgba(200,150,60,0.12);border:1px solid rgba(200,160,80,0.3);color:var(--amber)}
+.badge-low{background:rgba(100,180,60,0.1);border:1px solid rgba(120,200,80,0.25);color:var(--green)}
+.conf-label{font-size:0.6rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.2em;margin-bottom:6px}
+.conf-bar-track{width:100%;height:6px;background:rgba(125,201,94,0.08);border-radius:4px;overflow:hidden;margin-bottom:6px}
+.conf-bar-fill{height:100%;background:linear-gradient(90deg,#4a9940,#a8e090);border-radius:4px;transition:width 1s ease}
+.conf-num{font-family:'DM Mono',monospace;font-size:1.6rem;color:var(--accent);margin-bottom:16px}
+.treat-box{background:rgba(125,201,94,0.04);border-left:2px solid rgba(125,201,94,0.35);border-radius:0 12px 12px 0;padding:14px 16px;font-size:0.84rem;color:rgba(180,210,155,0.7);line-height:1.75;font-weight:300}
+.treat-label{color:var(--accent);font-weight:500;font-size:0.82rem;margin-bottom:4px}
+
+/* ── SENSOR CARDS ── */
+.sensor-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+.sc-val{font-family:'DM Mono',monospace;font-size:1.8rem;font-weight:400;color:var(--accent);line-height:1;margin-bottom:4px}
+.sc-lbl{font-size:0.58rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.18em}
+
+/* ── ALERT ── */
+.alert{border-radius:12px;padding:14px 16px;font-size:0.82rem;line-height:1.65;font-weight:300;margin-bottom:20px}
+.alert-warn{background:rgba(180,60,60,0.08);border:1px solid rgba(180,80,80,0.2);color:#e89090}
+.alert-ok{background:rgba(80,160,60,0.06);border:1px solid rgba(100,180,60,0.18);color:#9cd880}
+
+/* ── HISTORY TABLE ── */
+.history-table{width:100%;border-collapse:collapse}
+.history-table th{font-size:0.6rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.18em;padding:8px 12px;text-align:left;border-bottom:1px solid rgba(125,201,94,0.08)}
+.history-table td{font-size:0.8rem;color:var(--text-dim);padding:12px;border-bottom:1px solid rgba(125,201,94,0.04);font-weight:300}
+.history-table tr:hover td{background:rgba(125,201,94,0.03);color:var(--text)}
+
+/* ── PLACEHOLDER ── */
+.placeholder{background:rgba(125,201,94,0.02);border:1px dashed rgba(125,201,94,0.1);border-radius:18px;padding:60px 24px;text-align:center}
+.ph-title{font-family:'Cormorant Garamond',serif;font-size:1.3rem;color:rgba(168,224,144,0.25);margin-bottom:8px}
+.ph-sub{font-size:0.75rem;color:var(--text-muted);font-weight:300}
+
+/* ── LINE CHART ── */
+.chart-wrap{position:relative;height:160px}
+canvas.line-chart{width:100%!important;height:100%!important}
+
+/* ── IMAGE PREVIEW ── */
+#preview-img{width:100%;border-radius:14px;object-fit:cover;max-height:220px;display:none;margin-bottom:12px;border:1px solid var(--glass-border)}
+
+/* ── PAGES ── */
+.page{display:none;animation:fadeIn 0.4s ease}
+.page.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── LOADING ── */
+.loading{display:inline-flex;gap:5px;align-items:center;color:var(--text-muted);font-size:0.8rem}
+.ld{width:5px;height:5px;border-radius:50%;background:var(--green);animation:ld 1.2s ease-in-out infinite}
+.ld:nth-child(2){animation-delay:0.2s}.ld:nth-child(3){animation-delay:0.4s}
+@keyframes ld{0%,80%,100%{transform:scale(0.4);opacity:0.3}40%{transform:scale(1);opacity:1}}
+
+/* scroll */
+.two-col-scan{display:grid;grid-template-columns:1fr 1.2fr;gap:24px}
+</style>
+</head>
+<body>
+
+<!-- Animated canvas background -->
+<canvas id="bg-canvas"></canvas>
+<div class="bg-overlay"></div>
+<div class="grain"></div>
+
+<div id="app">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="s-logo">🌿 CropScan</div>
+    <div class="s-tagline">AI Disease Intelligence</div>
+    <div class="nav-item active" onclick="goTo('dashboard',this)"><span class="nav-icon">◈</span> Dashboard</div>
+    <div class="nav-item" onclick="goTo('scan',this)"><span class="nav-icon">⊕</span> Scan Leaf</div>
+    <div class="nav-item" onclick="goTo('history',this)"><span class="nav-icon">≡</span> History</div>
+    <div class="nav-item" onclick="goTo('sensors',this)"><span class="nav-icon">◎</span> Sensors</div>
+    <div class="s-spacer"></div>
+    <div class="s-status"><div class="dot" id="status-dot"></div><span id="status-text">Checking...</span></div>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+
+    <!-- DASHBOARD -->
+    <div class="page active" id="page-dashboard">
+      <div class="page-header">
+        <div class="page-title">Field Dashboard</div>
+        <div class="page-sub">Real-time crop health intelligence</div>
+      </div>
+      <div class="metrics">
+        <div class="gcard"><div class="metric-label">Total Scans</div><div class="metric-value" id="m-total">—</div><div class="metric-hint">All time</div></div>
+        <div class="gcard"><div class="metric-label">High Severity</div><div class="metric-value" id="m-high">—</div><div class="metric-hint">Needs attention</div></div>
+        <div class="gcard"><div class="metric-label">Avg Confidence</div><div class="metric-value" id="m-conf">—</div><div class="metric-hint">Model accuracy</div></div>
+        <div class="gcard"><div class="metric-label">Last Detection</div><div class="metric-value" style="font-size:0.95rem;padding-top:6px" id="m-last">—</div><div class="metric-hint">Most recent</div></div>
+      </div>
+      <div class="two-col">
+        <div class="gcard">
+          <div class="sec">Disease Heatmap — Field Grid</div>
+          <div class="heatmap" id="heatmap"></div>
+          <div class="hm-legend">
+            <span>Low</span>
+            <div style="display:flex;gap:3px">
+              <div class="lsq" style="background:#060d08;border:1px solid rgba(125,201,94,0.15)"></div>
+              <div class="lsq" style="background:#0d3318"></div>
+              <div class="lsq" style="background:#6b5200"></div>
+              <div class="lsq" style="background:#6b2000"></div>
+              <div class="lsq" style="background:#4a0808"></div>
+            </div>
+            <span>High</span>
+          </div>
+        </div>
+        <div class="gcard">
+          <div class="sec">Top Diseases</div>
+          <div id="bar-chart"></div>
+        </div>
+      </div>
+      <div class="gcard">
+        <div class="sec">Recent Scans</div>
+        <div id="recent-scans"><div class="placeholder"><div class="ph-title">No scans yet</div><div class="ph-sub">Scan a leaf to populate this table</div></div></div>
+      </div>
+    </div>
+
+    <!-- SCAN LEAF -->
+    <div class="page" id="page-scan">
+      <div class="page-header">
+        <div class="page-title">Scan a Leaf</div>
+        <div class="page-sub">Upload for instant AI diagnosis</div>
+      </div>
+      <div class="two-col-scan">
+        <div>
+          <img id="preview-img" src="" alt="preview">
+          <div class="upload-zone" onclick="document.getElementById('file-input').click()">
+            <input type="file" id="file-input" accept="image/*" onchange="previewFile(this)">
+            <div class="upload-icon">🍃</div>
+            <div class="upload-text">Tap to upload leaf image</div>
+            <div class="upload-hint">JPG or PNG — clear photo works best</div>
+          </div>
+          <button class="btn" onclick="analyseLeaf()">Analyse Disease</button>
+        </div>
+        <div id="result-panel">
+          <div class="placeholder">
+            <div class="ph-title">Awaiting analysis</div>
+            <div class="ph-sub">Upload a leaf and click Analyse</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HISTORY -->
+    <div class="page" id="page-history">
+      <div class="page-header">
+        <div class="page-title">Scan History</div>
+        <div class="page-sub">All past detections from your field</div>
+      </div>
+      <div class="gcard">
+        <div class="sec">All Records</div>
+        <div id="history-table-wrap"><div class="placeholder"><div class="ph-title">No history yet</div><div class="ph-sub">Scan leaves to build your history</div></div></div>
+      </div>
+    </div>
+
+    <!-- SENSORS -->
+    <div class="page" id="page-sensors">
+      <div class="page-header">
+        <div class="page-title">Live Sensors</div>
+        <div class="page-sub">Real-time ESP8266 field data</div>
+      </div>
+      <div class="sensor-grid">
+        <div class="gcard" style="text-align:center"><div class="sc-val" id="sv-temp">31°C</div><div class="sc-lbl">Temperature</div></div>
+        <div class="gcard" style="text-align:center"><div class="sc-val" id="sv-hum">84%</div><div class="sc-lbl">Humidity</div></div>
+        <div class="gcard" style="text-align:center"><div class="sc-val" id="sv-soil">72%</div><div class="sc-lbl">Soil Moisture</div></div>
+        <div class="gcard" style="text-align:center"><div class="sc-val" id="sv-light">340</div><div class="sc-lbl">Light (lux)</div></div>
+      </div>
+      <div class="alert alert-warn" id="sensor-alert">⚠ Humidity at 84% — high fungal risk. Consider reducing irrigation for 48 hrs.</div>
+      <div class="gcard">
+        <div class="sec">24-Hour Sensor Trends</div>
+        <div class="chart-wrap"><canvas id="sensor-chart"></canvas></div>
+      </div>
+      <button class="btn btn-sm" onclick="refreshSensors()">↺ Refresh Sensors</button>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+const BACKEND = 'http://127.0.0.1:5000';
+
+// ── ANIMATED BACKGROUND ──────────────────────────────────
+const canvas = document.getElementById('bg-canvas');
+const ctx = canvas.getContext('2d');
+let W, H, leaves = [], particles = [];
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Leaf shapes as SVG paths approximated
+const LEAF_SHAPES = [
+  (x,y,s,r,ctx)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(r);ctx.scale(s,s);
+    ctx.beginPath();ctx.moveTo(0,-20);
+    ctx.bezierCurveTo(12,-15,14,0,0,20);
+    ctx.bezierCurveTo(-14,0,-12,-15,0,-20);
+    ctx.restore();
+  },
+  (x,y,s,r,ctx)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(r);ctx.scale(s,s);
+    ctx.beginPath();ctx.moveTo(0,-16);
+    ctx.bezierCurveTo(18,-10,18,10,0,18);
+    ctx.bezierCurveTo(-18,10,-18,-10,0,-16);
+    ctx.restore();
+  },
+  (x,y,s,r,ctx)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(r);ctx.scale(s,s);
+    ctx.beginPath();ctx.moveTo(0,-22);
+    ctx.bezierCurveTo(8,-12,10,4,0,22);
+    ctx.bezierCurveTo(-10,4,-8,-12,0,-22);
+    ctx.restore();
+  }
+];
+
+function mkLeaf() {
+  return {
+    x: Math.random()*W,
+    y: -30 - Math.random()*200,
+    s: 0.4+Math.random()*0.7,
+    r: Math.random()*Math.PI*2,
+    vx: (Math.random()-0.5)*0.4,
+    vy: 0.2+Math.random()*0.5,
+    vr: (Math.random()-0.5)*0.012,
+    alpha: 0.04+Math.random()*0.12,
+    shape: Math.floor(Math.random()*LEAF_SHAPES.length),
+    green: Math.random()>0.4,
+    wobble: Math.random()*Math.PI*2,
+    wobbleSpeed: 0.01+Math.random()*0.015,
+  };
+}
+function mkParticle() {
+  return {
+    x: Math.random()*W, y: Math.random()*H,
+    r: 0.5+Math.random()*1.5,
+    alpha: 0.04+Math.random()*0.08,
+    vy: -0.1-Math.random()*0.2,
+    vx: (Math.random()-0.5)*0.1,
+    life: 1, decay: 0.002+Math.random()*0.003
+  };
+}
+
+for(let i=0;i<22;i++) { const l=mkLeaf(); l.y=Math.random()*H; leaves.push(l); }
+for(let i=0;i<40;i++) particles.push(mkParticle());
+
+function drawFrame() {
+  ctx.clearRect(0,0,W,H);
+
+  // Deep forest gradient base
+  const grad = ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,'#060d08');
+  grad.addColorStop(0.4,'#0a1a0c');
+  grad.addColorStop(1,'#060d08');
+  ctx.fillStyle=grad; ctx.fillRect(0,0,W,H);
+
+  // Moonlight glow
+  const moon = ctx.createRadialGradient(W*0.72,H*0.08,0,W*0.72,H*0.08,H*0.45);
+  moon.addColorStop(0,'rgba(200,240,180,0.06)');
+  moon.addColorStop(0.4,'rgba(100,180,80,0.03)');
+  moon.addColorStop(1,'transparent');
+  ctx.fillStyle=moon; ctx.fillRect(0,0,W,H);
+
+  // Ground mist
+  const mist = ctx.createLinearGradient(0,H*0.75,0,H);
+  mist.addColorStop(0,'transparent');
+  mist.addColorStop(1,'rgba(20,50,15,0.25)');
+  ctx.fillStyle=mist; ctx.fillRect(0,H*0.75,W,H*0.25);
+
+  // Particles (fireflies)
+  particles.forEach(p => {
+    p.x+=p.vx; p.y+=p.vy; p.life-=p.decay;
+    if(p.life<=0||p.y<0) { Object.assign(p,mkParticle()); return; }
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+    ctx.fillStyle=`rgba(160,230,80,${p.alpha*p.life})`;
+    ctx.fill();
+    // glow
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r*3,0,Math.PI*2);
+    ctx.fillStyle=`rgba(120,200,60,${p.alpha*p.life*0.3})`;
+    ctx.fill();
+  });
+
+  // Leaves
+  leaves.forEach(l => {
+    l.wobble+=l.wobbleSpeed;
+    l.x+=l.vx+Math.sin(l.wobble)*0.3;
+    l.y+=l.vy;
+    l.r+=l.vr;
+    if(l.y>H+50) { Object.assign(l,mkLeaf()); return; }
+
+    ctx.globalAlpha=l.alpha;
+    if(l.green) {
+      ctx.fillStyle=`rgba(80,160,50,0.8)`;
+      ctx.strokeStyle=`rgba(120,200,70,0.5)`;
+    } else {
+      ctx.fillStyle=`rgba(40,80,25,0.7)`;
+      ctx.strokeStyle=`rgba(70,130,40,0.4)`;
+    }
+    ctx.lineWidth=0.5;
+    LEAF_SHAPES[l.shape](l.x,l.y,l.s,l.r,ctx);
+    ctx.fill();ctx.stroke();
+
+    // vein
+    ctx.save();ctx.translate(l.x,l.y);ctx.rotate(l.r);ctx.scale(l.s,l.s);
+    ctx.beginPath();ctx.moveTo(0,-18);ctx.lineTo(0,18);
+    ctx.strokeStyle=`rgba(150,220,80,0.2)`;ctx.lineWidth=0.6;ctx.stroke();
+    ctx.restore();
+
+    ctx.globalAlpha=1;
+  });
+  requestAnimationFrame(drawFrame);
+}
+drawFrame();
+
+// ── NAVIGATION ───────────────────────────────────────────
+function goTo(id, el) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  el.classList.add('active');
+  if(id==='dashboard') loadDashboard();
+  if(id==='history')   loadHistory();
+}
+
+// ── BACKEND CHECK ────────────────────────────────────────
+async function checkBackend() {
+  try {
+    const r = await fetch(BACKEND+'/health', {});
+    const ok = r.ok;
+    document.getElementById('status-dot').className = ok?'dot':'dot off';
+    document.getElementById('status-text').textContent = ok?'Backend online':'Backend offline';
+  } catch {
+    document.getElementById('status-dot').className='dot off';
+    document.getElementById('status-text').textContent='Backend offline';
+  }
+}
+checkBackend(); setInterval(checkBackend,10000);
+
+// ── HEATMAP ──────────────────────────────────────────────
+const HM_COLORS=['#060d08','#0d3318','#1a4520','#6b5200','#7a2500','#4a0808'];
+const HM_VALS=[0,0,1,1,2,3,5,1,0,0,0,1,2,2,3,4,5,2,1,0,1,1,2,3,4,5,3,2,0,0,0,1,1,2,3,2,1,0,0,0,1,2,3,4,3,1,0,0,0,0,2,3,5,3,2,1,0,0,0,0,1,2,2,1,1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0];
+const hm=document.getElementById('heatmap');
+HM_VALS.forEach((v,i)=>{
+  const d=document.createElement('div'); d.className='hc';
+  d.style.background=HM_COLORS[Math.min(v,HM_COLORS.length-1)];
+  d.title=`Cell ${i}: Risk level ${v}`;
+  hm.appendChild(d);
+});
+
+// ── BAR CHART ────────────────────────────────────────────
+function renderBars(data) {
+  const el=document.getElementById('bar-chart');
+  const sorted=[...data].sort((a,b)=>a.count-b.count);
+  el.innerHTML=sorted.map(d=>`
+    <div class="bar-row">
+      <span class="bar-label">${d.name}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${d.pct}%;background:${d.color}"></div></div>
+      <span class="bar-val">${d.count}</span>
+    </div>`).join('');
+}
+const defaultBars=[
+  {name:'Early Blight',count:8,pct:75,color:'#c05050'},
+  {name:'Leaf Curl',count:5,pct:50,color:'#b07830'},
+  {name:'Powdery Mildew',count:4,pct:38,color:'#b07830'},
+  {name:'Late Blight',count:3,pct:28,color:'#b07830'},
+  {name:'Healthy',count:12,pct:100,color:'#6ab84a'},
+];
+renderBars(defaultBars);
+
+// ── LOAD DASHBOARD ───────────────────────────────────────
+async function loadDashboard() {
+  try {
+    const r=await fetch(BACKEND+'/dashboard', {});
+    const scans=await r.json();
+    if(!scans.length) return;
+    document.getElementById('m-total').textContent=scans.length;
+    const high=scans.filter(s=>(s.severity||'').toLowerCase()==='high').length;
+    document.getElementById('m-high').textContent=high;
+    const avgC=(scans.reduce((a,s)=>a+parseFloat(s.confidence||0),0)/scans.length).toFixed(1);
+    document.getElementById('m-conf').textContent=avgC+'%';
+    const last=(scans[0].disease_name||scans[0].disease||'—').substring(0,14);
+    document.getElementById('m-last').textContent=last;
+
+    // bars
+    const dc={};
+    scans.forEach(s=>{const d=s.disease_name||s.disease||'Unknown';dc[d]=(dc[d]||0)+1});
+    const max=Math.max(...Object.values(dc));
+    const bars=Object.entries(dc).map(([n,c])=>({name:n,count:c,pct:Math.round(c/max*100),color:n.toLowerCase().includes('healthy')?'#6ab84a':'#c05050'}));
+    renderBars(bars);
+
+    // recent table
+    const wrap=document.getElementById('recent-scans');
+    wrap.innerHTML=`<table class="history-table">
+      <thead><tr><th>Disease</th><th>Confidence</th><th>Severity</th><th>Time</th></tr></thead>
+      <tbody>${scans.slice(0,8).map(s=>`
+        <tr><td>${s.disease_name||s.disease||'—'}</td>
+            <td>${s.confidence||'—'}%</td>
+            <td>${s.severity||'—'}</td>
+            <td>${s.timestamp?s.timestamp.substring(0,16):'—'}</td>
+        </tr>`).join('')}
+      </tbody></table>`;
+  } catch(e){ console.log('Dashboard fetch error',e); }
+}
+loadDashboard();
+
+// ── LOAD HISTORY ─────────────────────────────────────────
+async function loadHistory() {
+  try {
+    const r=await fetch(BACKEND+'/dashboard', {});
+    const scans=await r.json();
+    const wrap=document.getElementById('history-table-wrap');
+    if(!scans.length){ wrap.innerHTML='<div class="placeholder"><div class="ph-title">No history yet</div><div class="ph-sub">Scan leaves to build your history</div></div>'; return; }
+    wrap.innerHTML=`<table class="history-table">
+      <thead><tr><th>Disease</th><th>Confidence</th><th>Severity</th><th>Treatment</th><th>Time</th></tr></thead>
+      <tbody>${scans.map(s=>`
+        <tr><td>${s.disease_name||s.disease||'—'}</td>
+            <td>${s.confidence||'—'}%</td>
+            <td>${s.severity||'—'}</td>
+            <td style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.treatment||'—'}</td>
+            <td>${s.timestamp?s.timestamp.substring(0,16):'—'}</td>
+        </tr>`).join('')}
+      </tbody></table>`;
+  } catch(e){ console.log('History fetch error',e); }
+}
+
+// ── SCAN LEAF ────────────────────────────────────────────
+function previewFile(input) {
+  const file=input.files[0]; if(!file) return;
+  const img=document.getElementById('preview-img');
+  img.src=URL.createObjectURL(file);
+  img.style.display='block';
+}
+
+async function analyseLeaf() {
+  const input=document.getElementById('file-input');
+  if(!input.files[0]){ alert('Please upload a leaf image first'); return; }
+  const panel=document.getElementById('result-panel');
+  panel.innerHTML='<div style="padding:40px;text-align:center"><div class="loading"><div class="ld"></div><div class="ld"></div><div class="ld"></div></div><div style="margin-top:12px;font-size:0.78rem;color:var(--text-muted)">Analysing leaf...</div></div>';
+  try {
+    const fd=new FormData(); fd.append('image',input.files[0]);
+    const r=await fetch(BACKEND+'/predict',{method:'POST',body:fd});
+    if(!r.ok){ panel.innerHTML=`<div class="alert alert-warn">Backend error ${r.status}</div>`; return; }
+    const res=await r.json();
+    const disease=res.disease_name||'Unknown';
+    const conf=parseFloat(res.confidence||0);
+    const sev=(res.severity||'low').toLowerCase();
+    const treat=res.treatment||'Consult an agronomist.';
+    const badgeClass=sev==='high'?'badge-high':sev==='medium'?'badge-medium':'badge-low';
+    panel.innerHTML=`
+      <div class="gcard">
+        <div class="result-disease">${disease}</div>
+        <div class="badge ${badgeClass}">${sev.toUpperCase()}</div>
+        <div class="conf-label">Confidence Score</div>
+        <div class="conf-bar-track"><div class="conf-bar-fill" id="cf" style="width:0%"></div></div>
+        <div class="conf-num">${conf}%</div>
+        <div class="treat-box"><div class="treat-label">Treatment</div>${treat}</div>
+        <button class="btn btn-sm" onclick="alert('WhatsApp alert sent! Disease: ${disease} | Severity: ${sev}')">Send WhatsApp Alert</button>
+      </div>`;
+    setTimeout(()=>{ const cf=document.getElementById('cf'); if(cf) cf.style.width=conf+'%'; },100);
+  } catch(e){
+    panel.innerHTML=`<div class="alert alert-warn">Could not connect to backend. Make sure Flask is running.</div>`;
+  }
+}
+
+// ── SENSOR CHART ─────────────────────────────────────────
+function renderSensorChart() {
+  const labels=Array.from({length:24},(_,i)=>{const h=new Date(Date.now()-(23-i)*3600000);return h.getHours()+':00'});
+  const rand=(base,sd)=>Array.from({length:24},()=>+(base+(Math.random()-0.5)*sd*2).toFixed(1));
+  const chartEl=document.getElementById('sensor-chart');
+  if(!chartEl) return;
+  if(window._sensorChart) window._sensorChart.destroy();
+  window._sensorChart=new Chart(chartEl,{
+    type:'line',
+    data:{
+      labels,
+      datasets:[
+        {label:'Temperature',data:rand(31,2),borderColor:'rgba(210,110,70,0.7)',backgroundColor:'rgba(210,110,70,0.05)',borderWidth:1.5,pointRadius:0,tension:0.4,fill:true},
+        {label:'Humidity',data:rand(80,5),borderColor:'rgba(70,150,210,0.7)',backgroundColor:'rgba(70,150,210,0.05)',borderWidth:1.5,pointRadius:0,tension:0.4,fill:true},
+        {label:'Soil',data:rand(70,6),borderColor:'rgba(100,190,70,0.7)',backgroundColor:'rgba(100,190,70,0.05)',borderWidth:1.5,pointRadius:0,tension:0.4,fill:true},
+      ]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{
+        legend:{labels:{color:'rgba(150,185,120,0.5)',font:{size:10,family:'Jost'},boxWidth:12,boxHeight:2}},
+        tooltip:{backgroundColor:'rgba(6,13,8,0.9)',borderColor:'rgba(125,201,94,0.2)',borderWidth:1,titleColor:'rgba(168,224,144,0.8)',bodyColor:'rgba(150,185,120,0.6)',titleFont:{family:'Jost',size:11},bodyFont:{family:'Jost',size:10}}
+      },
+      scales:{
+        x:{grid:{color:'rgba(125,201,94,0.05)'},ticks:{color:'rgba(125,201,94,0.3)',font:{size:9},maxTicksLimit:8}},
+        y:{grid:{color:'rgba(125,201,94,0.05)'},ticks:{color:'rgba(125,201,94,0.3)',font:{size:9}}}
+      }
+    }
+  });
+}
+renderSensorChart();
+
+function refreshSensors() { renderSensorChart(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# VS Code
+.vscode/
+
+# Environment files
+.env
+.env.*
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Model artifacts (large/private by default)
+backend/model/*.h5
+backend/model/*.keras
+backend/model/*.pt
+
+# Firebase key (secret)
+backend/firebase_key.json

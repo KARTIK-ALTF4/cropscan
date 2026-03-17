@@ -1,0 +1,10 @@
+flask
+flask-cors
+tensorflow
+numpy
+pillow
+firebase-admin
+streamlit
+plotly
+pandas
+requests
